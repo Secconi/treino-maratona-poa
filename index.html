@@ -117,10 +117,11 @@ salto:[v('caixa','Salto no caixote',3,5,90,'Caixa baixa a média: suba ela só s
 lancar:[v('bolaalta','Lançamento de bola alta',6,8,30,'De baixo para cima, com força total. Bola de 3 a 6 kg.'),v('bolapeito','Lançamento de bola do peito',6,8,30,'Contra a parede ou em dupla. Bola de 3 a 6 kg.'),v('flexsalto','Flexão com impulso',6,8,60,'As mãos saem do chão. Apoie em um banco se perder velocidade.',NK)],
 rapido:[v('terra','Levantamento terra rápido',5,5,90,'Carga moderada, 3 repetições de sobra. Suba rápido, coluna firme.'),v('swing5','Kettlebell swing',5,5,60,'Força do quadril. A bola flutua, o braço não puxa.'),v('agcarga','Agachamento com salto e carga',5,5,90,'Halteres leves, até uns 10% do seu peso.')]};
 const at=(c,id,s)=>({c,id,s});
+const livre=x=>({...x,semKg:1}); // sem coluna de carga
 const DEFT={
-A:[at('elastico','auto',3),at('salto','auto',3),at('rapido','terra',3),e('agacho','Agachamento livre',3,6,8,120),e('bulgaro','Agachamento búlgaro',3,8,10,90,'reps','Por perna. Anote a carga total dos halteres.'),e('pantpe','Panturrilha em pé',3,10,12,60,'reps','Desça devagar, em 3 segundos.'),e('prancha','Prancha',3,30,45,45,'s')],
-B:[at('lancar','bolaalta',3),at('lancar','flexsalto',3),e('supino','Supino reto',3,6,10,120),e('barra','Barra fixa ou puxada',3,6,10,120,'reps','Na barra fixa, anote só a carga extra.'),e('remada','Remada curvada',3,8,10,90),e('desenv','Desenvolvimento com halteres',3,8,10,90),e('rosca','Rosca direta',2,10,12,60),e('triceps','Tríceps na corda',2,10,12,60)],
-C:[at('lancar','bolapeito',3),at('rapido','swing5',3),e('avlat','Avanço lateral com halter',2,8,10,75,'reps','Por perna. Carga leve: amanhã tem longão.'),e('stiffuni','Stiff unilateral',2,8,10,60,'reps','Por perna. Carga leve, quadril alinhado.'),e('inclinado','Supino inclinado com halteres',3,8,12,90),e('serrote','Remada unilateral',3,10,12,60,'reps','Por braço.'),e('soleo','Panturrilha sentado',3,12,15,60),e('fazendeiro','Caminhada do fazendeiro',2,30,40,60,'s','Tronco alto, passos curtos.'),e('lateral','Prancha lateral',2,25,40,45,'s','Por lado.')]};
+A:[at('elastico','auto',3),at('salto','auto',3),at('rapido','terra',3),e('legpress','Leg press',3,8,10,120,'reps','Desça até onde o quadril não sair do encosto.'),e('bulgaro','Agachamento búlgaro',3,8,10,90,'reps','Por perna. Anote a carga total dos halteres.'),e('flexora','Mesa flexora',3,10,12,60,'reps','Volte devagar, em 3 segundos.'),e('pantsmith','Panturrilha no Smith',3,10,12,60,'reps','Desça devagar. Na última série, joelho levemente flexionado para pegar o sóleo.'),livre(e('rodinha','Abdominal com rodinha',3,6,10,60,'reps','Vá só até onde a lombar não arquear.'))],
+B:[at('lancar','bolaalta',3),at('lancar','flexsalto',3),e('supino','Supino reto',3,6,10,120),e('barra','Barra fixa',3,6,10,120,'reps','Anote só a carga extra.'),e('remada','Remada curvada',3,8,10,90),e('desenv','Desenvolvimento com halteres',3,8,10,90),e('roscainc','Rosca inclinada com halteres',3,10,12,45),e('frances','Tríceps francês',3,10,12,45)],
+C:[at('lancar','bolapeito',3),at('rapido','swing5',3),e('afundo','Afundo',2,8,10,60,'reps','Por perna. Carga leve: amanhã tem longão.'),e('stiffuni','Stiff unilateral',2,8,10,60,'reps','Por perna. Carga leve, quadril alinhado.'),e('extensora','Cadeira extensora',2,12,15,60,'reps','Leve e controlada, só na amplitude sem dor.'),e('crucifixo','Crucifixo',3,10,12,60),e('serrote','Remada unilateral',3,10,12,60,'reps','Por braço.'),e('elevlat','Elevação lateral',3,12,15,45),e('pulley','Tríceps no pulley',2,10,12,45),livre(e('infra','Infra com os pés juntos sobre cones',2,8,12,45,'reps','Passe os pés de um lado ao outro, lombar apoiada.')),e('supra','Supra com corda na polia ou peso',2,12,15,45)]};
 // variação da fase quando o exercício está em automático
 const FASE={elastico:w=>w>=9&&w<=15?'pogoaf':'pogo2',salto:w=>w>=9&&w<=15?'horiz':'caixa'};
 const real=(x,w)=>{if(!x.c)return x;const id=x.id==='auto'?FASE[x.c](w):x.id;return{...(POOL[x.c].find(q=>q.id===id)||POOL[x.c][0]),c:x.c,s:x.s}};
@@ -164,7 +165,7 @@ async function flush(){
   catch(x){net(x?.code==='quota_exceeded'?'O espaço de dados está cheio. Os últimos registros estão só neste aparelho.':'Sem conexão para salvar. Os registros estão guardados neste aparelho e serão enviados depois.');retry=setTimeout(flush,8000)}
   busy=false}
 const conf=()=>{const c=S.config.app||{};return{...DEFC,...c,days:{...DEFC.days,...c.days}}};
-const plan=()=>S.config.treinos?.v===2?S.config.treinos:DEFT; // v2: bloco atleta
+const plan=()=>S.config.treinos?.v===3?S.config.treinos:DEFT; // v3: programa atual
 async function connect(){
   if(SOLO){ready=true;try{navigator.storage?.persist?.()}catch{}render();return}
   let t=setTimeout(()=>{late=true;net('Ainda não consegui ler seus dados salvos. Você pode treinar: o registro fica neste aparelho.')},10000);
@@ -474,7 +475,7 @@ dlg.addEventListener('submit',v=>{v.preventDefault();const s=v.target.dataset.s;
    for(let i=0;i<lido.body.length;i++)if($('mr'+i).checked){const d=HOJE($('md'+i).value),x={fc:faixa($('mf'+i).value,30,120),sono:faixa($('ms'+i).value,1,16),vfc:faixa($('mv'+i).value,5,250)};if(!d){$('md'+i).focus();return toast('Informe o dia do registro de recuperação.')}for(const k in x)if(x[k]==null)delete x[k];if(Object.keys(x).length)B.push([d,x])}
    if(!R.length&&!B.length)return toast('Nada marcado para salvar.');
    R.forEach((x,i)=>put('runs/p'+Date.now()+'-'+i,x));B.forEach(([d,x])=>put('body/'+d,{...S.body[d],...x}));lido=null}
-  if(s==='editar'){readEd();put('config/treinos',{...clone(plan()),[ed.k]:ed.l,v:2});ed=null}
+  if(s==='editar'){readEd();put('config/treinos',{...clone(plan()),[ed.k]:ed.l,v:3});ed=null}
   closeD();toast('Salvo.')});
 // ---------- início ----------
 const h=window.claude?.hot;
