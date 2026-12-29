@@ -1,6 +1,8 @@
 # Treino maratona POA
 
-App de treino para a Maratona Internacional de Porto Alegre: três treinos de musculação com bloco de potência (saltos, lançamentos e peso rápido), cargas, repetições e descanso, plano de corrida de 23 semanas, provas no caminho e gráficos de evolução.
+App de corrida para a Maratona Internacional de Porto Alegre: plano de 23 semanas, provas no caminho, análise de cada treino e gráficos de evolução. A análise é feita no próprio aparelho, com base no plano, no ritmo, na FC e no esforço.
+
+A aba de musculação está desligada. Para trazê-la de volta, troque `MUSC=false` por `MUSC=true` em `index.html`.
 
 É um site estático, sem servidor e sem instalação de pacotes. Todo o app está em `index.html`.
 
