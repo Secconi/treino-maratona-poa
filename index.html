@@ -247,9 +247,9 @@ const ritmoT=(r,z)=>{if(r.rp)return r.rp;const l=tiros(r,z);return l.length>1||l
 const tempoEm=(r,d)=>Math.abs(r.km-d)<=Math.max(.3,d*.03)?r.sec/r.km*d:d===5&&r.b5||d===10&&r.b10||0;
 function analise(id){
   const r0=S.runs[id];if(!r0||!(r0.km>0)||!(r0.sec>0))return null;const r={...r0};
-  const c=conf(),P=paces(),w=semanaDe(r.date),i=w>=1&&w<=N?week(w).find(x=>x.t==='run'&&x.ok?.id===id):null,k=i?i.k:r.k||'',pc=r.sec/r.km,p5=c.t5/5,L=[],f=v=>clock(Math.round(v));
+  const c=conf(),P=paces(),w=semanaDe(r.date),i=w>=1&&w<=N?week(w).find(x=>x.t==='run'&&x.ok?.id===id):null,k=i?i.k:r.k||((r.v||[]).filter(x=>x[3]).length>1?'tiros':''),pc=r.sec/r.km,p5=c.t5/5,L=[],f=v=>clock(Math.round(v));
   const bom=t=>L.push({s:1,t}),ver=t=>L.push({s:-1,t}),nota=t=>L.push({s:0,t});
-  const q=i&&k==='tiros'?qual(w):null,principal=i&&k==='longao'&&(w===HW||w===N),prova=!!q&&(q[2]==='prova'||q[2]==='teste')||principal;
+  const q=k==='tiros'?i?qual(w):[r.km,'Tiros','forte']:null,principal=i&&k==='longao'&&(w===HW||w===N),prova=!!q&&(q[2]==='prova'||q[2]==='teste')||principal;
   if(q&&!prova)r.rp=ritmoT(r,q[2]);
   if(r.dor)ver('Você marcou dor. Descanse ou faça algo sem impacto até ela passar. Se voltar na próxima corrida ou mudar sua passada, procure um profissional antes de insistir.');
   // distância
@@ -271,10 +271,13 @@ function analise(id){
         else if(ref)bom('No nível que o app usa hoje. Seus ritmos de treino continuam certos.')}}}
   else if(P&&k==='tiros'&&q){const z=q[2],a=z==='maratona'?P.mp-6:p5*F5[z][0],b=z==='maratona'?P.mp+6:p5*F5[z][1],fx=f(a)+'–'+f(b);
     if(!r.rp)nota(`A média de ${f(pc)} /km mistura aquecimento, trote e tiros. Importe o arquivo original ou TCX da corrida, ou toque em Editar e anote o ritmo só dos tiros. O alvo é ${fx} /km.`);
-    else if(r.rp<a-3)ver(`Tiros a ${f(r.rp)} /km, mais rápidos que o alvo de ${fx}. O ganho vem de repetir no ritmo certo, não de forçar.`);
+    else if(r.rp<a-3)ver(`Tiros a ${f(r.rp)} /km, mais rápidos que o alvo de ${fx}. O ganho vem de repetir no ritmo certo, não de forçar.${r.rp<a*.94?` Se não foi no limite, seus 5 km podem estar melhores que ${clock(c.t5)}: um teste ou rústica confirma.`:''}`);
     else if(r.rp>b+3)ver(`Tiros a ${f(r.rp)} /km, mais lentos que o alvo de ${fx}. Comece o próximo mais solto e tente fechar o último no mesmo ritmo do primeiro.`);
     else bom(`Tiros a ${f(r.rp)} /km, dentro do alvo de ${fx}.`);
-    const l=tiros(r0,z).map(x=>x[1]/x[0]*1000);if(l.length>2){const x=l[l.length-1]-l[0];if(x>l[0]*.04)ver(`O último tiro saiu ${f(x)} por km mais lento que o primeiro (${f(l[0])} e ${f(l[l.length-1])}). Comece mais controlado para manter até o fim.`);else bom(`${l.length} tiros constantes, de ${f(Math.min(...l))} a ${f(Math.max(...l))} /km.`)}}
+    const l=tiros(r0,z).map(x=>x[1]/x[0]*1000);if(l.length>2){const x=l[l.length-1]-l[0],mn=Math.min(...l),mx=Math.max(...l),fx2=`de ${f(mn)} a ${f(mx)} /km`;
+      if(x>l[0]*.04)ver(`O último tiro saiu ${f(x)} por km mais lento que o primeiro (${f(l[0])} e ${f(l[l.length-1])}). Comece mais controlado para manter até o fim.`);
+      else if(mx-mn>mn*.06)ver(`Os ${l.length} tiros variaram ${fx2}. Tente manter todos no mesmo ritmo, com diferença de até 10 s por km.`);
+      else bom(`${l.length} tiros constantes, ${fx2}.`)}}
   else if(P&&(k==='leve'||k==='longao')){const mp=k==='longao'&&i&&/ritmo de maratona/.test(LONGTXT[w]||''),a=mp?P.mp:p5*F5[k][0],b=p5*F5[k][1],fx=f(a)+'–'+f(b);
     if(pc<a-4)ver(`Média de ${f(pc)} /km, mais rápida que a faixa de ${fx}. ${k==='leve'?'O dia leve serve para recuperar: segure para chegar inteiro nos tiros.':'Longão rápido demais cobra a conta na semana seguinte. Comece mais devagar.'}`);
     else if(pc>b+10)nota(`Média de ${f(pc)} /km, mais lenta que a faixa de ${fx}. Em treino fácil isso não é problema.${morro}`);
