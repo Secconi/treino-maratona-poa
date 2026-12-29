@@ -1,6 +1,6 @@
 # Treino maratona POA
 
-App de corrida para a Maratona Internacional de Porto Alegre: plano de 23 semanas, provas no caminho, análise de cada treino e gráficos de evolução. Cada treino aceita o arquivo da corrida exportado do Garmin Connect (original, TCX, GPX ou CSV) e atualiza o status e a previsão para a prova. A análise é feita no próprio aparelho, com base no plano, no ritmo, na FC e no esforço.
+App de corrida para a Maratona Internacional de Porto Alegre: plano de 23 semanas, provas no caminho, análise de cada treino e gráficos de evolução. Cada treino aceita o arquivo da corrida exportado do Garmin Connect (original, TCX, GPX ou CSV) e atualiza o status e a previsão para a prova. Cada treino também gera um arquivo FIT com etapas e ritmos para o relógio. A análise é feita no próprio aparelho, com base no plano, no ritmo, na FC e no esforço.
 
 A aba de musculação está desligada. Para trazê-la de volta, troque `MUSC=false` por `MUSC=true` em `index.html`.
 
