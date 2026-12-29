@@ -113,7 +113,7 @@ const e=(id,n,s,a,b,r,u,t)=>({id,n,s,a,b,r,u:u||'reps',t:t||''});
 const v=(id,n,a,b,r,t,x)=>({id,n,a,b,r,u:'reps',t,...x}),NK={semKg:1};
 const POOL={
 elastico:[v('pogo2','Saltitos curtos, duas pernas',20,60,30,'Pernas quase esticadas, contato rápido e silencioso. Comece com 20 s.',{u:'s',semKg:1}),v('pogoaf','Saltitos em posição de afundo',20,60,30,'Metade do tempo com cada perna à frente. Comece com 20 s.',{u:'s',semKg:1}),v('pogo1','Saltitos curtos, uma perna',15,30,30,'Tempo por perna. Só se as duas pernas já estiverem fáceis e sem dor.',{u:'s',semKg:1})],
-salto:[v('caixa','Salto no caixote',3,5,90,'Explosão máxima. Aterrisse macio e desça andando, sem pular.',NK),v('horiz','Salto horizontal, duas pernas',3,5,90,'Explosão máxima. Um por vez: segure 2 s na aterrissagem.',NK),v('horiz1','Salto horizontal, uma perna',3,4,90,'Por perna. Segure 2 s na aterrissagem.',NK),v('agsalto','Agachamento com salto contínuo',3,5,60,'Explosão repetida: aterrisse e suba logo.',NK),v('broad','Saltos horizontais contínuos',3,5,60,'Explosão repetida: emende um salto no outro.',NK)],
+salto:[v('caixa','Salto no caixote',3,5,90,'Caixa baixa a média: suba ela só se a aterrissagem for macia, com o joelho na linha do pé. Desça andando, sem pular.',NK),v('horiz','Salto horizontal, duas pernas',3,5,90,'Explosão máxima. Um por vez: segure 2 s na aterrissagem.',NK),v('horiz1','Salto horizontal, uma perna',3,4,90,'Por perna. Segure 2 s na aterrissagem.',NK),v('agsalto','Agachamento com salto contínuo',3,5,60,'Explosão repetida: aterrisse e suba logo.',NK),v('broad','Saltos horizontais contínuos',3,5,60,'Explosão repetida: emende um salto no outro.',NK)],
 lancar:[v('bolaalta','Lançamento de bola alta',6,8,30,'De baixo para cima, com força total. Bola de 3 a 6 kg.'),v('bolapeito','Lançamento de bola do peito',6,8,30,'Contra a parede ou em dupla. Bola de 3 a 6 kg.'),v('flexsalto','Flexão com impulso',6,8,60,'As mãos saem do chão. Apoie em um banco se perder velocidade.',NK)],
 rapido:[v('terra','Levantamento terra rápido',5,5,90,'Carga moderada, 3 repetições de sobra. Suba rápido, coluna firme.'),v('swing5','Kettlebell swing',5,5,60,'Força do quadril. A bola flutua, o braço não puxa.'),v('agcarga','Agachamento com salto e carga',5,5,90,'Halteres leves, até uns 10% do seu peso.')]};
 const at=(c,id,s)=>({c,id,s});
@@ -122,10 +122,10 @@ A:[at('elastico','auto',3),at('salto','auto',3),at('rapido','terra',3),e('agacho
 B:[at('lancar','bolaalta',3),at('lancar','flexsalto',3),e('supino','Supino reto',3,6,10,120),e('barra','Barra fixa ou puxada',3,6,10,120,'reps','Na barra fixa, anote só a carga extra.'),e('remada','Remada curvada',3,8,10,90),e('desenv','Desenvolvimento com halteres',3,8,10,90),e('rosca','Rosca direta',2,10,12,60),e('triceps','Tríceps na corda',2,10,12,60)],
 C:[at('lancar','bolapeito',3),at('rapido','swing5',3),e('avlat','Avanço lateral com halter',2,8,10,75,'reps','Por perna. Carga leve: amanhã tem longão.'),e('stiffuni','Stiff unilateral',2,8,10,60,'reps','Por perna. Carga leve, quadril alinhado.'),e('inclinado','Supino inclinado com halteres',3,8,12,90),e('serrote','Remada unilateral',3,10,12,60,'reps','Por braço.'),e('soleo','Panturrilha sentado',3,12,15,60),e('fazendeiro','Caminhada do fazendeiro',2,30,40,60,'s','Tronco alto, passos curtos.'),e('lateral','Prancha lateral',2,25,40,45,'s','Por lado.')]};
 // variação da fase quando o exercício está em automático
-const FASE={elastico:w=>w<=4?'pogo2':w<=10?'pogoaf':w<=15?'pogo1':'pogo2',salto:w=>w<=4?'caixa':w<=10?'horiz':w<=15?'broad':'caixa'};
+const FASE={elastico:w=>w>=9&&w<=15?'pogoaf':'pogo2',salto:w=>w>=9&&w<=15?'horiz':'caixa'};
 const real=(x,w)=>{if(!x.c)return x;const id=x.id==='auto'?FASE[x.c](w):x.id;return{...(POOL[x.c].find(q=>q.id===id)||POOL[x.c][0]),c:x.c,s:x.s}};
 const faixaR=x=>x.a===x.b?x.a:x.a+'–'+x.b;
-const grupo=(L,i)=>i&&!L[i-1].c===!L[i].c?'':L[i].c?'<div style="padding-top:20px"><h2>Bloco atleta</h2><p class="dim">Aqueça 5 min antes. Tudo rápido e com qualidade: pare a série quando perder altura ou velocidade.</p></div>':'<div style="padding-top:26px"><h2>Força</h2></div>';
+const grupo=(L,i)=>i&&!L[i-1].c===!L[i].c?'':L[i].c?'<div style="padding-top:20px"><h2>Bloco atleta</h2><p class="dim">Aqueça 5 min antes. Tudo rápido e com qualidade: pare a série quando perder altura ou velocidade. Se um salto doer, troque a variação ou pule para a força.</p></div>':'<div style="padding-top:26px"><h2>Força</h2></div>';
 const WN={A:['Pernas e potência','Saltos e força para sustentar o fim da maratona'],B:['Superiores explosivos','Lançamentos e ganho de massa'],C:['Corpo todo funcional','Estabilidade e força, sem gastar a perna do longão']};
 const KIND={leve:'Leve',tiros:'Tiros',longao:'Longão'};
 const DEFC={race:'2027-06-06',t5:0,goal:0,days:{A:1,B:3,C:5,leve:2,tiros:4,longao:6}};
@@ -193,7 +193,7 @@ const inWk=(s,w)=>{const d=diff(day(s),wkStart(w));return d>=0&&d<7};
 const runsOf=w=>Object.entries(S.runs).map(([id,r])=>({id,...r})).filter(r=>inWk(r.date,w)).sort((a,b)=>a.date<b.date?-1:1);
 const doneS=()=>Object.entries(S.sessions).filter(([,s])=>s.done).map(([id,s])=>({id,...s})).sort((a,b)=>a.date===b.date?a.start-b.start:a.date<b.date?-1:1);
 const vol=s=>s.ex.reduce((t,x)=>t+(x.u==='s'?0:x.sets.reduce((a,q)=>a+(q.ok?(q.kg||0)*(q.reps||0):0),0)),0);
-const setsFor=(x,w)=>w>=22?Math.min(2,x.s):w>=16&&w!==N?Math.max(2,x.s-1):x.s;
+const setsFor=(x,w)=>w<=2&&(x.c==='elastico'||x.c==='salto')?Math.min(2,x.s):w>=22?Math.min(2,x.s):w>=16&&w!==N?Math.max(2,x.s-1):x.s;
 // primeira semana curta: começa na quarta, 30/12
 const W1=[['gym','A','2026-12-30'],['run','leve','2026-12-31'],['gym','B','2027-01-01'],['run','longao','2027-01-02']];
 const short=w=>w===1&&iso(wkStart(1))==='2026-12-28';
