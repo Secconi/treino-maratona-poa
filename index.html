@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Treino maratona POA</title>
-<meta name="claude:search" content="Aplicativo pessoal de treino para a Maratona Internacional de Porto Alegre. Mostra a semana e um plano de corrida de 23 semanas, analisa cada corrida e dá feedback com base no plano, no ritmo, na FC e no esforço. Importa corridas do Garmin por print ou CSV, copia e restaura os dados, e compara a evolução em gráficos. Visual de pôr do sol coral com barras de quilometragem. Também: diário de treino, planilha de maratona, running log.">
+<meta name="claude:search" content="Aplicativo pessoal de treino para a Maratona Internacional de Porto Alegre. Mostra a semana e um plano de corrida de 23 semanas, analisa cada corrida e dá feedback com base no plano, no ritmo, na FC e no esforço. Importa corridas do Garmin por arquivo FIT, TCX, GPX, CSV ou print, mostra se o treino está em dia e a previsão para a prova, copia e restaura os dados, e compara a evolução em gráficos. Visual de pôr do sol coral com barras de quilometragem. Também: diário de treino, planilha de maratona, running log.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
@@ -62,6 +62,8 @@ label{display:block;font-size:14px;color:var(--dim)}label input,label select{col
 .paces .num{font-size:24px;display:block}
 .run{border-bottom:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px}
 .run .num{font-size:28px;white-space:nowrap}
+.barra{position:relative;height:14px;border-radius:7px;background:var(--line);margin:12px 0 6px}.barra i{display:block;height:100%;border-radius:7px;background:var(--mark);min-width:4px}.barra u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.run .row{grid-column:1/-1;margin-top:8px}
 .run p{grid-column:1/-1;max-width:62ch}
 /* barra fixa */
 nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
@@ -95,6 +97,7 @@ tr.now td{color:var(--mark);font-weight:600}
 <div id="rest" hidden><i id="restbar"></i><div class="wrap"><span class="num" id="resttime" role="timer"></span><span class="grow" id="restlabel"></span><button id="restless" aria-label="Tirar 15 segundos">−15</button><button id="restmore" aria-label="Somar 15 segundos">+15</button><button id="restskip">Pular</button></div></div>
 <nav id="nav" aria-label="Abas"></nav>
 <input type="file" id="print" accept="image/png,image/jpeg,image/webp" multiple hidden>
+<input type="file" id="file" multiple hidden>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" popover="manual" hidden></div>
 <script>
@@ -235,11 +238,19 @@ const fcMax=()=>conf().fcmax||Math.max(0,...Object.values(S.runs).map(r=>r.fcm||
 const semanaDe=d=>N-Math.round(diff(raceMon(),mon(day(d)))/7);
 const F5={leve:[1.28,1.42],longao:[1.25,1.38],limiar:[1.07,1.11],forte:[.98,1.02]};
 function proxima(d,id){for(let w=Math.max(1,semanaDe(d));w<=Math.min(N,Math.max(1,semanaDe(d))+1);w++){const i=week(w).find(x=>x.t==='run'&&x.date>d&&(!x.ok||x.ok.date>d)&&x.ok?.id!==id);if(i)return{w,i}}return null}
+// tiros dentro das voltas: marcados pelo relógio ou bem mais rápidos que o trote
+const alvoT=z=>{const P=paces(),p=conf().t5/5;return z==='maratona'?[P.mp-6,P.mp+6]:[p*F5[z][0],p*F5[z][1]]};
+function tiros(r,z){const v=(r.v||[]).filter(x=>x[0]>=100&&x[1]>0);if(!conf().t5||!F5[z]&&z!=='maratona')return[];const m=v.filter(x=>x[3]),lim=alvoT(z)[1]*1.08;return m.length>1?m:v.filter(x=>x[1]/x[0]*1000<=lim)}
+const ritmoV=l=>l.reduce((a,x)=>a+x[1],0)/l.reduce((a,x)=>a+x[0],0)*1000;
+const ritmoT=(r,z)=>{if(r.rp)return r.rp;const l=tiros(r,z);return l.length>1||l.length&&l[0][0]>=2500?ritmoV(l):0};
+// tempo na distância da prova ou teste; b5 e b10 são os melhores trechos dentro do arquivo
+const tempoEm=(r,d)=>Math.abs(r.km-d)<=Math.max(.3,d*.03)?r.sec/r.km*d:d===5&&r.b5||d===10&&r.b10||0;
 function analise(id){
-  const r=S.runs[id];if(!r||!(r.km>0)||!(r.sec>0))return null;
+  const r0=S.runs[id];if(!r0||!(r0.km>0)||!(r0.sec>0))return null;const r={...r0};
   const c=conf(),P=paces(),w=semanaDe(r.date),i=w>=1&&w<=N?week(w).find(x=>x.t==='run'&&x.ok?.id===id):null,k=i?i.k:r.k||'',pc=r.sec/r.km,p5=c.t5/5,L=[],f=v=>clock(Math.round(v));
   const bom=t=>L.push({s:1,t}),ver=t=>L.push({s:-1,t}),nota=t=>L.push({s:0,t});
   const q=i&&k==='tiros'?qual(w):null,principal=i&&k==='longao'&&(w===HW||w===N),prova=!!q&&(q[2]==='prova'||q[2]==='teste')||principal;
+  if(q&&!prova)r.rp=ritmoT(r,q[2]);
   if(r.dor)ver('Você marcou dor. Descanse ou faça algo sem impacto até ela passar. Se voltar na próxima corrida ou mudar sua passada, procure um profissional antes de insistir.');
   // distância
   if(i&&!prova){const d=r.km-i.km;
@@ -249,9 +260,9 @@ function analise(id){
   else if(!i&&w>=1&&w<=N)nota('Corrida extra, fora dos treinos previstos para a semana.');
   // ritmo
   const morro=r.sub/r.km>=12?` Foram ${fmt(r.sub,0)} m de subida, que também pesam no ritmo.`:'';
-  if(prova){const d=principal?i.km:q[0]-3,so=Math.abs(r.km-d)<=Math.max(.3,d*.03),nd=w===HW&&principal?'meia':w===N&&principal?'maratona':d+' km';
-    if(!so)nota(`O registro tem ${fmt(r.km,2)} km, então o tempo inclui aquecimento ou trote. Para comparar, anote só os ${fmt(d,1)} km da prova ou do teste.`);
-    else{const t=pc*d;
+  if(prova){const d=principal?i.km:q[0]-3,tp=tempoEm(r,d),so=tp>0,nd=w===HW&&principal?'meia':w===N&&principal?'maratona':d+' km';
+    if(!so)nota(`O registro tem ${fmt(r.km,2)} km, então o tempo inclui aquecimento ou trote. Para comparar, importe o arquivo original ou TCX, ou anote só os ${fmt(d,1)} km da prova ou do teste.`);
+    else{const t=tp;
       if(d===42.2)(c.goal&&t>c.goal?nota:bom)(`Maratona em ${clock(t)}${c.goal?`, ${t<=c.goal?'dentro da':'acima da'} meta de ${hm(c.goal)}`:''}. Parabéns pelo ciclo!`);
       else{const m=t*(42.195/d)**1.06,ref=c.t5?c.t5*(d/5)**1.06:0;
         nota(`${d===21.1?'Meia':nd} em ${clock(t)}. Projeção para a maratona: ${hm(m)}${c.goal?`, com meta de ${hm(c.goal)}`:''}. Ela supõe os longões em dia.`);
@@ -259,18 +270,25 @@ function analise(id){
         else if(ref&&t>ref*1.03)nota(`Abaixo do seu nível no app (${clock(ref)}). Calor, vento, percurso ou cansaço explicam muito. Se se repetir, atualize seus 5 km para os ritmos ficarem honestos.`);
         else if(ref)bom('No nível que o app usa hoje. Seus ritmos de treino continuam certos.')}}}
   else if(P&&k==='tiros'&&q){const z=q[2],a=z==='maratona'?P.mp-6:p5*F5[z][0],b=z==='maratona'?P.mp+6:p5*F5[z][1],fx=f(a)+'–'+f(b);
-    if(!r.rp)nota(`A média de ${f(pc)} /km mistura aquecimento, trote e tiros. Toque em Editar e anote o ritmo só dos tiros para comparar com o alvo de ${fx} /km.`);
+    if(!r.rp)nota(`A média de ${f(pc)} /km mistura aquecimento, trote e tiros. Importe o arquivo original ou TCX da corrida, ou toque em Editar e anote o ritmo só dos tiros. O alvo é ${fx} /km.`);
     else if(r.rp<a-3)ver(`Tiros a ${f(r.rp)} /km, mais rápidos que o alvo de ${fx}. O ganho vem de repetir no ritmo certo, não de forçar.`);
     else if(r.rp>b+3)ver(`Tiros a ${f(r.rp)} /km, mais lentos que o alvo de ${fx}. Comece o próximo mais solto e tente fechar o último no mesmo ritmo do primeiro.`);
-    else bom(`Tiros a ${f(r.rp)} /km, dentro do alvo de ${fx}.`)}
+    else bom(`Tiros a ${f(r.rp)} /km, dentro do alvo de ${fx}.`);
+    const l=tiros(r0,z).map(x=>x[1]/x[0]*1000);if(l.length>2){const x=l[l.length-1]-l[0];if(x>l[0]*.04)ver(`O último tiro saiu ${f(x)} por km mais lento que o primeiro (${f(l[0])} e ${f(l[l.length-1])}). Comece mais controlado para manter até o fim.`);else bom(`${l.length} tiros constantes, de ${f(Math.min(...l))} a ${f(Math.max(...l))} /km.`)}}
   else if(P&&(k==='leve'||k==='longao')){const mp=k==='longao'&&i&&/ritmo de maratona/.test(LONGTXT[w]||''),a=mp?P.mp:p5*F5[k][0],b=p5*F5[k][1],fx=f(a)+'–'+f(b);
     if(pc<a-4)ver(`Média de ${f(pc)} /km, mais rápida que a faixa de ${fx}. ${k==='leve'?'O dia leve serve para recuperar: segure para chegar inteiro nos tiros.':'Longão rápido demais cobra a conta na semana seguinte. Comece mais devagar.'}`);
     else if(pc>b+10)nota(`Média de ${f(pc)} /km, mais lenta que a faixa de ${fx}. Em treino fácil isso não é problema.${morro}`);
     else bom(`Ritmo certo: ${f(pc)} /km, na faixa de ${fx}.${morro}`)}
   else nota(`Média de ${f(pc)} /km.${k||!P?'':' Escolha o estímulo em Editar para eu comparar com a faixa certa.'}${morro}`);
+  if((k==='leve'||k==='longao')&&!prova||principal){const v=(r.v||[]).filter(x=>x[0]>=800&&x[1]>0);
+    if(v.length>=5){const m=Math.floor(v.length/2),A=v.slice(0,m),B=v.slice(-m),a=ritmoV(A),b=ritmoV(B),d=b/a-1,h=l=>l.every(x=>x[2])?l.reduce((t,x)=>t+x[2]*x[1],0)/l.reduce((t,x)=>t+x[1],0):0,ha=h(A),hb=h(B);
+      if(d>.05)(k==='longao'?ver:nota)(`A segunda metade foi ${f(b-a)} por km mais lenta (${f(a)} e ${f(b)}). Saia mais devagar${r.km>=15?' e tome gel antes de sentir falta':''}.`);
+      else if(d<-.03)bom(`Terminou mais forte: ${f(a)} /km na primeira metade e ${f(b)} na segunda.`);
+      else bom(`Ritmo constante do começo ao fim: ${f(a)} e ${f(b)} /km nas duas metades.`);
+      if(ha&&hb&&r.km>=8){const dr=Math.round((hb*b/(ha*a)-1)*100);if(dr>=8)nota(`A FC subiu ${dr}% em relação ao ritmo na segunda metade. Calor, pouca água ou ritmo alto costumam explicar; com os longões isso diminui.`);else if(dr<=5)bom('Coração estável até o fim: bom sinal de resistência.')}}}
   // coração
   const mx=fcMax(),facil=k==='leve'||k==='longao'&&!principal;
-  if(r.fc&&mx>=150&&facil){const h=r.fc/mx,ref=c.fcmax?'sua FC máxima':`maior FC registrada aqui (${mx})`,lim=k==='leve'?.78:.81,t=`FC média ${r.fc}, ${Math.round(h*100)}% da ${ref}`;
+  if(r.fc&&(c.fcmax||mx>=160&&Object.values(S.runs).filter(x=>x.fcm).length>=5)&&facil){const h=r.fc/mx,ref=c.fcmax?'sua FC máxima':`maior FC registrada aqui (${mx})`,lim=k==='leve'?.78:.81,t=`FC média ${r.fc}, ${Math.round(h*100)}% da ${ref}`;
     if(h>lim+.04)ver(t+'. É alto para um treino fácil: diminua o ritmo, mesmo que saia da faixa.');else if(h>lim)nota(t+'. Está no limite do que é fácil.');else bom(t+'. Esforço de treino fácil, como deve ser.')}
   if(r.fc&&k!=='tiros'){const ef=x=>x.km*1000/(x.sec/60)/x.fc,A0=todas().filter(x=>x.id!==id&&x.date<r.date&&diff(day(r.date),day(x.date))<=56&&x.fc&&x.km>=4&&x.k!=='tiros'&&!(semanaDe(x.date)>=1&&week(Math.min(N,semanaDe(x.date))).some(y=>y.k==='tiros'&&y.ok?.id===x.id))).slice(-6);
     if(A0.length>=3&&r.km>=4){const m=A0.reduce((a,x)=>a+ef(x),0)/A0.length,d=Math.round((ef(r)/m-1)*100);
@@ -291,6 +309,32 @@ function analise(id){
   if(px){const quando=`${DW[day(px.i.date).getDay()]} ${dm(px.i.date)}`,nome=`${px.i.n}, ${fmt(px.i.km)} km`;
     nx=r.dor?`${quando}: ${nome}. Só faça se a dor tiver passado; se não, pule.`:ruim>1&&px.i.k!=='leve'&&!(px.w===N||px.w===HW)?`${quando}: ${nome}. Se ainda estiver cansado no aquecimento, troque por uma rodagem leve.`:`${quando}: ${nome}. ${runDesc(px.w,px.i.k,P)}`}
   return{r,k,L:L.sort((a,b)=>a.s-b.s),nx,t:r.dor?'Atenção à dor':prova?'Resultado da prova ou teste':ruim>1?'Vale segurar no próximo':ruim?'Bom treino, com um ajuste':k==='tiros'&&!r.rp?'Feito, falta o ritmo dos tiros':ok&&k?'Treino no alvo':'Corrida registrada',n:i?.n||r.n||'Corrida'}}
+// ---------- status e previsão ----------
+// últimas 4 semanas do plano: só conta o que já venceu; passar do planejado não compensa falta
+function situacao(){
+  const t=today(),W=clampW(curWk()),lim=iso(add(day(t),-28)),L=[];
+  for(let w=Math.max(1,W-4);w<=W;w++)for(const i of week(w))if(i.t==='run'&&!(w===N&&i.k==='longao')&&i.date>=lim&&(i.date<t||i.ok))L.push({...i,w});
+  const cr=i=>{if(!i.ok)return 0;const z=i.k==='tiros'&&qual(i.w)[2];return(z==='prova'||z==='teste')&&i.ok.km>=(i.km-3)*.95?i.km:Math.min(i.km,i.ok.km)};
+  const so=(l,f)=>l.reduce((a,i)=>a+f(i),0),km=so(L,i=>i.km),fez=so(L,cr),LL=L.filter(i=>i.k==='longao'),lk=so(LL,i=>i.km),x=km?fez/km:1,ini=short(1)?W1.find(z=>z[0]==='run')[2]:iso(wkStart(1));
+  const tot=Object.values(S.runs).filter(r=>r.date>=lim&&r.date>=ini&&r.date<=t).reduce((a,r)=>a+r.km,0),falta=L.filter(i=>!i.ok).length,muito=x>=.85&&tot>km*1.25&&tot-km>=5;
+  const[n,m]=!L.length?['Pronto para começar','A barra passa a contar no primeiro treino do plano.']:muito?['Acima do plano',`Você correu ${fmt(tot-km)} km além do previsto. Volte ao planejado para chegar inteiro.`]:x>=.85?['De acordo com o plano','Continue assim.']:x>=.65?['Um pouco atrasado','Não some o que faltou: faça o próximo treino normalmente.']:['Atrasado',falta>=4?'Retome com uma semana leve e depois volte ao plano. Não tente compensar tudo.':'Não tente compensar. Priorize o próximo longão e as rodagens leves.'];
+  return{L,km,fez,x,xl:lk?so(LL,cr)/lk:x,falta,n,m}}
+// 5 km de referência: Ajustes ou prova/teste mais recente
+function ref5(){const c=conf();if(!c.t5)return 0;let t5=c.t5;const lim=iso(add(new Date(),-70));
+  for(const r of todas()){if(r.date<lim||r.date<=(c.t5em||''))continue;const w=semanaDe(r.date);if(w<1||w>=N)continue;const i=week(w).find(x=>x.ok?.id===r.id);if(!i)continue;const q=i.k==='tiros'?qual(w):null,d=q&&(q[2]==='prova'||q[2]==='teste')?q[0]-3:i.k==='longao'&&w===HW?21.1:0,t=d&&tempoEm(r,d);
+    if(t){const e=t*(5/d)**1.06;t5=e>c.t5?(e+c.t5)/2:e}}
+  return t5}
+function previsao(){const t5=ref5();if(!t5)return null;const s=situacao(),W=clampW(curWk()),lim=iso(add(new Date(),-35)),R=[];
+  for(let w=Math.max(1,W-5);w<=W;w++){const q=qual(w),i=week(w).find(x=>x.k==='tiros'&&x.ok);if(i&&F5[q[2]]&&i.ok.date>=lim){const p=ritmoT(i.ok,q[2]);if(p)R.push(p/(t5/5*(F5[q[2]][0]+F5[q[2]][1])/2))}}
+  const u=R.slice(-3),v=u.length?1+(Math.min(1.03,Math.max(.97,u.reduce((a,b)=>a+b,0)/u.length))-1)/2:1,pen=(1-(s.x+s.xl)/2)*.12*Math.min(1,s.L.length/9),m=t5*9.59*v*(1+pen),g=.04-.02*W/N;
+  return{m,de:m*(1-g),ate:m*(1+g)}}
+function painel(id){
+  if(today()>=conf().race)return'';const s=situacao(),p=previsao(),c=conf(),pc=Math.round(s.x*100);let muda='';
+  if(p&&id&&S.runs[id]){const o=S.runs[id];delete S.runs[id];const a=previsao();S.runs[id]=o;if(Math.abs(a.m-p.m)>=30)muda=`<p style="margin-top:6px">Este treino ${p.m<a.m?'melhorou':'piorou'} a previsão em ${clock(Math.abs(a.m-p.m))}.</p>`}
+  const d=p&&c.goal?Math.round((p.m-c.goal)/60):0;
+  return`<section class="empty"><p class="dim">Status do treino</p><h2 style="margin:0">${s.n}</h2><div class="barra" role="progressbar" aria-label="Treinos cumpridos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.L.length?pc:0}"><i style="width:${s.L.length?pc:0}%"></i><u style="left:85%"></u></div>
+  <p class="dim" style="font-size:14px">${s.L.length?`${fmt(s.fez)} de ${fmt(s.km)} km previstos até hoje${s.falta?`, ${s.falta} ${s.falta===1?'treino não feito':'treinos não feitos'}`:''}. `:''}A partir da marca, você está em dia.</p><p style="margin-top:8px">${s.m}</p>
+  ${p?`<div style="border-top:1px solid var(--line);margin-top:16px;padding-top:14px"><p class="dim">Previsão para a maratona</p><span class="num" style="font-size:40px;display:block">${hm(p.m)}</span><p>${c.goal?(d>1?`${d} min acima da meta de ${hm(c.goal)}. `:d<-1?`${-d} min abaixo da meta de ${hm(c.goal)}. `:`No ritmo da meta de ${hm(c.goal)}. `):''}Faixa provável: ${hm(p.de)} a ${hm(p.ate)}.</p>${muda}<details><summary>Como calculo</summary><p>Parto do seu tempo de 5 km ou da prova ou teste mais recente. O ritmo dos seus tiros ajusta um pouco, e treinos ou longões perdidos nas últimas 4 semanas somam tempo. É uma estimativa: não prevê calor, vento nem como você estará no dia.</p></details></div>`:''}</section>`}
 const ultima=()=>{const u=todas().filter(r=>r.date<=today()).pop(),a=u&&analise(u.id);return a?`<section><h2>Última corrida</h2><div class="empty"><p class="dim">${dm(u.date)}, ${fmt(u.km,2)} km a ${clock(u.sec/u.km)} /km</p><h3 style="margin:4px 0 6px">${a.t}</h3><p>${esc(a.L[0]?.t||'')}</p><button class="go" style="margin-top:14px" data-a="analise" data-v="${esc(u.id)}">Ver análise</button></div></section>`:''};
 // ---------- telas ----------
 function skyline(w){
@@ -307,7 +351,8 @@ V.inicio=()=>{
   return`<header class="hero"><div class="wrap"><div class="between"><h1>${dl>0?`${dl} ${dl===1?'dia':'dias'} para a maratona`:dl===0?'É hoje. Boa prova!':'Maratona concluída'}</h1><button data-a="ajustes" aria-label="Ajustes"><svg width="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></div><p>${w0<1?'O plano começa em '+dm(iso(wkStart(1))):short(w)&&today()<W1[0][2]?'O plano começa na quarta, '+dm(W1[0][2]):`Semana ${w} de ${N}, fase ${phase(w).toLowerCase()}`}. Prova em ${dm(c.race)}/${c.race.slice(0,4)}.</p></div><div class="wave"><div class="wrap">${skyline(w)}</div></div></header>
   <div class="sea"><div class="wrap stats">${MUSC?`<div><span class="num">${g.filter(x=>x.ok).length} de ${g.length}</span><span>musculação</span></div>`:''}<div><span class="num">${r.filter(x=>x.ok).length} de ${r.length}</span><span>corridas</span></div><div><span class="num">${fmt(km)} km</span><span>de ${fmt(wkKm(w),0)} na semana</span></div>${MUSC?'':`<div><span class="num">${hm(runsOf(w).reduce((a,x)=>a+x.sec,0))}</span><span>correndo</span></div>`}</div></div>
   <div class="wrap">
-  ${open?`<section class="today-card"><h2>Treino ${open.w} em andamento</h2><p>${open.ex.reduce((a,x)=>a+x.sets.filter(q=>q.ok).length,0)} séries feitas.</p><button class="go" data-a="retomar">Continuar treino</button></section>`:q?`<section class="today-card"><div><p class="dim">${td?(q.ok?'Hoje, feito':'Hoje'):'Próximo, '+DW[day(q.date).getDay()]+' '+dm(q.date)}</p><h2>${esc(q.n)}</h2></div><p>${q.t==='gym'?WN[q.k][1]+'.':runDesc(w,q.k,P)}</p>${q.t==='gym'?(q.ok?'':`<button class="go" data-a="abrir" data-v="${q.k}">Ver treino ${q.k}</button>`):`<button class="go" data-a="semana" data-v="${w}">Ver corridas da semana</button>`}</section>`:''}
+  ${open?`<section class="today-card"><h2>Treino ${open.w} em andamento</h2><p>${open.ex.reduce((a,x)=>a+x.sets.filter(q=>q.ok).length,0)} séries feitas.</p><button class="go" data-a="retomar">Continuar treino</button></section>`:q?`<section class="today-card"><div><p class="dim">${td?(q.ok?'Hoje, feito':'Hoje'):'Próximo, '+DW[day(q.date).getDay()]+' '+dm(q.date)}</p><h2>${esc(q.n)}</h2></div><p>${q.t==='gym'?WN[q.k][1]+'.':runDesc(w,q.k,P)}</p>${q.t==='gym'?(q.ok?'':`<button class="go" data-a="abrir" data-v="${q.k}">Ver treino ${q.k}</button>`):q.ok?`<button class="go" data-a="analise" data-v="${esc(q.ok.id)}">Ver análise</button>`:`<button class="go" data-a="importar" data-v="${w}-${q.k}">Importar corrida</button><button data-a="semana" data-v="${w}">Ver corridas da semana</button>`}</section>`:''}
+  ${painel()}
   ${c.t5?'':`<section class="empty"><h3>Qual seu tempo atual nos 5 km?</h3><p style="margin:6px 0 12px">Com ele eu calculo o ritmo de cada treino de corrida.</p><button class="go" data-a="ajustes">Informar tempo</button></section>`}
   <section><h2>Esta semana</h2><div class="list">${it.map(i=>itemRow(i,w)).join('')}</div></section>
   ${ultima()}
@@ -341,17 +386,17 @@ V.sessao=()=>{
 const hm=t=>{const m=Math.round(t/60);return Math.floor(m/60)+'h'+p2(m%60)};
 function meta(c,P){if(!c.goal||!P)return'';const alvo=c.goal/9.59,g=c.t5-alvo;
   const L=[[4,.25,1,'5 km'],[8,.55,1,'5 km'],[12,.8,2.085,'10 km'],[HW,1,4.599,'Meia maratona']],w=curWk();
-  return`<section><h2>Rumo ao sub ${hm(c.goal)}</h2><div class="stats" style="margin:14px 0"><div><span class="num">${P.meta}</span><span>por km na meta</span></div><div><span class="num">${hm(P.est)}</span><span>projeção de hoje</span></div><div><span class="num">${clock(alvo)}</span><span>5 km que a meta pede</span></div></div>
+  return`<section><h2>Rumo ao sub ${hm(c.goal)}</h2><div class="stats" style="margin:14px 0"><div><span class="num">${P.meta}</span><span>por km na meta</span></div><div><span class="num">${hm(previsao().m)}</span><span>previsão de hoje</span></div><div><span class="num">${clock(alvo)}</span><span>5 km que a meta pede</span></div></div>
   ${g<=5?'<p>Sua velocidade nos 5 km já comporta a meta. O que decide é chegar com perna depois do km 30: longões em dia.</p>':`<p>Os testes dizem se a meta está no caminho. A projeção supõe os longões cumpridos.</p>`}<div class="list" style="margin-top:12px">${L.map(([k,x,f,n])=>{const p=k===HW?null:perto(k,k===12?10:5);return[p?Array.from({length:N},(_,i)=>i+1).find(i=>inWk(p.date,i)):k,x,f,n,p]}).map(([k,x,f,n,p])=>`<button class="item ${k===w?'today':''}" data-a="wk" data-v="${k}"><span class="d"><b>${k}</b>sem.</span><span><b>${p?esc(p.n):k===HW?'Meia maratona, prova':'Teste de '+n}</b><small class="dim">${p?n+', '+dm(p.date):k===HW&&inWk(HALF,k)?'domingo, '+dm(HALF):'semana de '+dm(iso(wkStart(k)))}</small></span><b>até ${clock((alvo+Math.max(0,g)*(1-x))*f)}</b></button>`).join('')}</div><p class="dim" style="margin-top:12px">Se a meia não sair no tempo, a maratona é feita no ritmo que ela indicar.</p></section>`}
 V.corrida=()=>{
   const w=view.wk||clampW(curWk()),P=paces(),it=week(w).filter(x=>x.t==='run'),rs=runsOf(w),c=conf();
   return`<header class="top"><div class="wrap"><h1>Corrida</h1><p>Três estímulos por semana. Você corre com o Garmin e traz os dados para cá.</p></div></header><div class="wrap">
   <section class="between"><button data-a="wk" data-v="${w-1}" ${w<2?'disabled':''} aria-label="Semana anterior">←</button><div style="text-align:center"><h2 style="margin:0">Semana ${w}</h2><p class="dim">${dm(iso(wkStart(w)))} a ${dm(iso(add(wkStart(w),6)))}, ${phase(w).toLowerCase()}, ${fmt(wkKm(w),0)} km</p></div><button data-a="wk" data-v="${w+1}" ${w>=N?'disabled':''} aria-label="Próxima semana">→</button></section>
-  <div class="list" style="margin-top:16px">${it.map(i=>`<div class="run"><div><small class="dim">${DW[day(i.date).getDay()]} ${dm(i.date)}, ${i.k==='tiros'&&provaEm(w)||i.k==='longao'&&(w===HW||w===N)?'prova':KIND[i.k].toLowerCase()}</small><h3>${esc(i.n)}</h3></div><span class="num">${fmt(i.km)} km</span><p>${runDesc(w,i.k,P)}</p>${i.ok?`<p class="tip">Feito: ${fmt(i.ok.km,2)} km a ${clock(i.ok.sec/i.ok.km)} /km${i.ok.fc?', FC média '+i.ok.fc:''}</p><button style="grid-column:1/-1;justify-self:start" data-a="analise" data-v="${esc(i.ok.id)}">Analisar treino</button>`:''}</div>`).join('')}</div>
+  ${w===clampW(curWk())?painel():''}<div class="list" style="margin-top:16px">${it.map(i=>`<div class="run"><div><small class="dim">${DW[day(i.date).getDay()]} ${dm(i.date)}, ${i.k==='tiros'&&provaEm(w)||i.k==='longao'&&(w===HW||w===N)?'prova':KIND[i.k].toLowerCase()}</small><h3>${esc(i.n)}</h3></div><span class="num">${fmt(i.km)} km</span><p>${runDesc(w,i.k,P)}</p>${i.ok?`<p class="tip">Feito: ${fmt(i.ok.km,2)} km a ${clock(i.ok.sec/i.ok.km)} /km${i.ok.fc?', FC média '+i.ok.fc:''}</p><button style="grid-column:1/-1;justify-self:start" data-a="analise" data-v="${esc(i.ok.id)}">Analisar treino</button>`:w<=Math.max(1,curWk())?`<div class="row"><button class="go" data-a="importar" data-v="${w}-${i.k}">Importar corrida</button>${SOLO?'':`<button data-a="print" data-v="${w}-${i.k}">Ler print</button>`}<button data-a="anotar" data-v="${w}-${i.k}">Anotar</button></div>`:''}</div>`).join('')}</div>
   <section><h2>Seus ritmos</h2>${P?`<div class="paces">${[['leve','Leve'],['longao','Longão'],['maratona','Maratona'],['limiar','Limiar'],['forte','Tiros']].map(([k,n])=>`<div><span class="num">${P[k]}</span><small class="dim">${n}, por km</small></div>`).join('')}</div><p class="dim" style="margin-top:14px">Calculados pelos seus 5 km em ${clock(c.t5)}. Eles seguem sua forma atual, não a meta, e aceleram quando você atualiza o tempo.</p><button class="text" data-a="ajustes">Atualizar tempo ou meta</button>`:`<p>Informe seu tempo de 5 km para ver o ritmo de cada treino.</p><button class="go" style="margin-top:10px" data-a="ajustes">Informar tempo</button>`}</section>
   ${meta(c,P)}
   <section><div class="between"><h2>Provas no caminho</h2><button data-a="prova">Adicionar</button></div><p class="dim">Rústicas de 5 ou 10 km entram no lugar dos tiros, e a semana se reorganiza. O ideal é uma a cada 3 ou 4 semanas.</p>${provas().length?`<div class="list" style="margin-top:12px">${provas().map(p=>`<button class="item" data-a="prova" data-v="${esc(p.date)}"><span class="d"><b>${dm(p.date).slice(0,2)}</b>${dm(p.date).slice(3)}</span><span><b>${esc(p.n)}</b><small class="dim">${['domingo','segunda','terça','quarta','quinta','sexta','sábado'][day(p.date).getDay()]}</small></span><b>${p.km} km</b></button>`).join('')}</div>`:''}</section>
-  <section><h2>Trazer do Garmin</h2>${SOLO?'':`<p><b>Pelo celular:</b> tire um print da corrida ou da lista de atividades no Garmin Connect. O Claude lê os números e você confere antes de salvar.</p><div class="row" style="margin:12px 0 20px"><button class="go" data-a="print">Ler print do Garmin</button></div>`}<p><b>Várias de uma vez:</b> no computador, abra o Garmin Connect, vá em Atividades e clique em Exportar CSV. Corridas repetidas não duplicam.</p><div class="row" style="margin-top:12px"><button data-a="csv">Importar CSV</button><button data-a="corrida">Anotar corrida</button></div><input type="file" id="file" accept=".csv,text/csv" hidden></section>
+  <section><h2>Trazer do Garmin</h2>${SOLO?'':`<p><b>Pelo celular:</b> tire um print da corrida ou da lista de atividades no Garmin Connect. O Claude lê os números e você confere antes de salvar.</p><div class="row" style="margin:12px 0 20px"><button class="go" data-a="print">Ler print do Garmin</button></div>`}<p><b>Uma corrida:</b> no site connect.garmin.com, abra a corrida, toque na engrenagem e escolha Exportar original ou Exportar para TCX. Depois, toque em Importar corrida, logo abaixo do treino. Não precisa descompactar o arquivo.</p><p style="margin-top:12px"><b>Várias de uma vez:</b> na lista de Atividades do site, clique em Exportar CSV. Corridas repetidas não duplicam.</p><div class="row" style="margin-top:12px"><button data-a="importar">Importar arquivos</button><button data-a="corrida">Anotar corrida</button></div></section>
   <section><h2>Corridas da semana ${w}</h2>${rs.length?`<p class="dim" style="margin-bottom:12px">Toque em uma corrida para ver a análise.</p><div class="list">${rs.map(runRow).join('')}</div>`:'<p class="dim">Nenhuma corrida registrada nesta semana.</p>'}</section>
   <section><details><summary>Plano completo das 23 semanas</summary><div class="scroll"><table><thead><tr><th>Sem.</th><th>Leve</th><th>Tiros</th><th>Longão</th></tr></thead><tbody>${QUAL.map((_,i)=>qual(i+1)).map((q,i)=>`<tr class="${i+1===clampW(curWk())?'now':''}"><td>${i+1}<br><small>${dm(iso(wkStart(i+1)))}</small></td><td>${EASY[i]} km</td><td>${short(i+1)?'–':`${esc(q[1])}<br><small>${q[0]} km no total</small>`}</td><td>${i===N-1?'Prova':fmt(LONG[i])+' km'}</td></tr>`).join('')}</tbody></table></div></details></section></div>`};
 const runRow=r=>`<button class="item" data-a="analise" data-v="${esc(r.id)}"><span class="d"><b>${dm(r.date).slice(0,2)}</b>${dm(r.date).slice(3)}</span><span><b>${esc(r.n||'Corrida')}</b><small class="dim">${clock(r.sec/r.km)} /km${r.fc?', FC '+esc(r.fc):''}</small></span><b>${fmt(r.km,2)} km</b></button>`;
@@ -438,7 +483,7 @@ const pacote=()=>JSON.stringify({app:'treino-poa',v:1,em:today(),dados:S});
 D.corpo=v=>{const d=v||today(),b=S.body[d]||{};return`<form data-s="corpo"><h2>Como o corpo está</h2>${F('bd','Dia',d,`type="date" required max="${today()}"`)}<div class="two">${F('bfc','FC de repouso (bpm)',b.fc,'inputmode="numeric"')}${F('bvfc','VFC noturna (ms)',b.vfc,'inputmode="numeric"')}${F('bsono','Sono (horas)',b.sono?String(b.sono).replace('.',','):'','inputmode="decimal" placeholder="7,5"')}${F('bpeso','Peso (kg)',b.peso?String(b.peso).replace('.',','):'','inputmode="decimal"')}</div><label>Pernas<select id="bpernas"><option value="">Não informar</option>${['1, muito pesadas','2, pesadas','3, normais','4, boas','5, novas'].map((t,i)=>`<option value="${i+1}" ${b.pernas===i+1?'selected':''}>${t}</option>`).join('')}</select></label>${foot('Salvar',S.body[d]?'body/'+d:'')}</form>`};
 D.corrida=v=>{const r=S.runs[v]||{};return`<form data-s="corrida"><h2>${r.date?'Corrida':'Anotar corrida'}</h2>${F('rd','Dia',r.date||today(),`type="date" required max="${today()}"`)}<div class="two">${F('rk','Distância (km)',r.km?String(r.km).replace('.',','):'','inputmode="decimal" required')}${F('rt','Tempo (min:s ou h:min:s)',r.sec?clock(r.sec):'','required placeholder="52:30"')}${F('rf','FC média',r.fc,'inputmode="numeric"')}<label>Estímulo<select id="rtipo"><option value="">Pelo dia</option>${Object.entries(KIND).map(([k,n])=>`<option value="${k}" ${r.k===k?'selected':''}>${n}</option>`).join('')}</select></label><label>Como foi o esforço<select id="resf"><option value="">Não informar</option>${ESF.map((n,i)=>`<option value="${i+1}" ${r.esf===i+1?'selected':''}>${n}</option>`).join('')}</select></label>${F('rrp','Ritmo só dos tiros (min:s)',r.rp?clock(r.rp):'','placeholder="4:20"')}</div><label class="row" style="font-size:16px;color:var(--ink)"><input type="checkbox" id="rdor" style="width:24px;height:24px;margin:0" ${r.dor?'checked':''}>Senti dor durante ou depois</label>${foot('Salvar e analisar',r.date?'runs/'+v:'')}</form>`};
 D.analise=v=>{const a=analise(v);if(!a)return'';const r=a.r,g=(s,t)=>{const l=a.L.filter(x=>x.s===s);return l.length?`<h3 style="margin:20px 0 6px">${t}</h3><ul style="margin:0;padding-left:20px;display:grid;gap:8px">${l.map(x=>`<li>${esc(x.t)}</li>`).join('')}</ul>`:''};
-  return`<p class="dim">${esc(a.n)}, ${dm(r.date)}</p><h2>${a.t}</h2><div class="stats" style="margin-top:14px"><div><span class="num">${fmt(r.km,2)}</span><span>km</span></div><div><span class="num">${clock(r.sec/r.km)}</span><span>por km</span></div><div><span class="num">${r.fc?esc(r.fc):'–'}</span><span>FC média</span></div></div>${g(-1,'O que ajustar')}${g(1,'O que foi bem')}${g(0,'Vale saber')}${a.nx?`<h3 style="margin:20px 0 6px">Próxima corrida</h3><p>${esc(a.nx)}</p>`:''}${r.esf?'':'<p class="dim" style="margin-top:18px">Toque em Editar e informe o esforço para uma análise melhor.</p>'}<div class="row" style="margin-top:18px"><button class="go grow" data-a="fechard">Fechar</button><button data-a="corrida" data-v="${esc(v)}">Editar</button></div>`};
+  return`<p class="dim">${esc(a.n)}, ${dm(r.date)}</p><h2>${a.t}</h2><div class="stats" style="margin-top:14px"><div><span class="num">${fmt(r.km,2)}</span><span>km</span></div><div><span class="num">${clock(r.sec/r.km)}</span><span>por km</span></div><div><span class="num">${r.fc?esc(r.fc):'–'}</span><span>FC média</span></div></div>${g(-1,'O que ajustar')}${g(1,'O que foi bem')}${g(0,'Vale saber')}${a.nx?`<h3 style="margin:20px 0 6px">Próxima corrida</h3><p>${esc(a.nx)}</p>`:''}${r.esf?'':'<p class="dim" style="margin-top:18px">Toque em Editar e informe o esforço para uma análise melhor.</p>'}${r.v?.length>1?`<details style="margin-top:10px"><summary>Ver voltas</summary><table><thead><tr><th>Volta</th><th>km</th><th>Ritmo</th><th>FC</th></tr></thead><tbody>${r.v.map((x,i)=>`<tr><td>${i+1}</td><td>${fmt(x[0]/1000,2)}</td><td>${x[0]>0?clock(x[1]/x[0]*1000):'–'}</td><td>${fmt(x[2],0)==='0'?'–':fmt(x[2],0)}</td></tr>`).join('')}</tbody></table></details>`:''}${painel(v)}<div class="row" style="margin-top:18px"><button class="go grow" data-a="fechard">Fechar</button><button data-a="corrida" data-v="${esc(v)}">Editar</button></div>`};
 D.prova=v=>{const p=provas().find(x=>x.date===v)||{};return`<form data-s="prova"><h2>${p.date?'Prova':'Adicionar prova'}</h2>${F('pn','Nome',p.n||'Rústica','required maxlength="60"')}<div class="two">${F('pd','Dia',p.date||'','type="date" required')}<label>Distância<select id="pk"><option value="5">5 km</option><option value="10" ${p.km===10?'selected':''}>10 km</option></select></label></div><p class="dim">Evite provas a partir de 19/04, perto da meia e da maratona.</p>${foot('Salvar')}${p.date?`<button type="button" class="text" data-a="tiraprova" data-v="${esc(p.date)}">Excluir prova</button>`:''}</form>`};
 D.sessao=v=>{const s=S.sessions[v];return s&&`<h2>${WN[s.w][0]}, ${dm(s.date)}</h2><p class="dim">${Math.max(1,Math.round((s.end-s.start)/6e4))} min, ${fmt(vol(s),0)} kg de volume${s.note?'. '+esc(s.note):''}</p><table style="margin:14px 0"><tbody>${s.ex.map(x=>`<tr><td>${esc(x.n)}</td><td>${x.sets.filter(q=>q.ok).map(q=>setTxt(q,x.u)).join(', ')||'não fez'}</td></tr>`).join('')}</tbody></table><div class="row"><button class="go grow" data-a="fechard">Fechar</button><button data-a="corrigir" data-v="${v}">Corrigir</button><button class="text" data-a="apagar" data-v="sessions/${v}">Excluir</button></div>`};
 D.fim=v=>{const s=S.sessions[v];if(!s)return'';const old=doneS().filter(z=>z.id!==v&&z.w===s.w&&z.date<=s.date).pop(),d=old?vol(s)-vol(old):null;
@@ -460,15 +505,79 @@ function parseGarmin(t){
   if(c.d<0||c.k<0||c.s<0)return null;
   return R.filter(r=>r.length>3&&(c.t<0||/run|corr|esteira|trilha/i.test(r[c.t]))).map(r=>{const m=String(r[c.d]).match(/(\d{4})-(\d\d)-(\d\d)[ T]?(\d\d)?:?(\d\d)?/)||(z=>z&&[z[0],z[3],z[2],z[1],z[4],z[5]])(String(r[c.d]).match(/(\d\d)\/(\d\d)\/(\d{4})\s*(\d\d)?:?(\d\d)?/));if(!m)return null;
     const fc=c.f<0?null:gnum(r[c.f]),g=i=>i<0?null:gnum(r[i]),x=faixa(g(c.x),60,230),u=faixa(g(c.u),0,9000),pr=c.m<0||c.e<0?0:secs(r[c.e])-secs(r[c.m]);return{...(x?{fcm:x}:{}),...(u!=null?{sub:u}:{}),...(pr>=60&&secs(r[c.m])?{par:pr}:{}),id:'g'+m[1]+m[2]+m[3]+(m[4]||'')+(m[5]||''),date:`${m[1]}-${m[2]}-${m[3]}`,km:gnum(r[c.k]),sec:secs(String(r[c.s]).replace(',','.')),fc:fc?Math.round(fc):null,n:c.n<0?'Corrida':r[c.n].slice(0,80),src:'garmin'}}).filter(r=>r&&r.km>0&&r.km<200&&r.sec>0)}
-async function readFile(f){
-  if(!ready){toast('Espere seus dados carregarem e tente de novo.');return}
-  let L;try{L=parseGarmin(await f.text())}catch{L=null}
-  if(!L){toast('Não reconheci este arquivo. Use o CSV exportado da lista de atividades do Garmin Connect.');return}
-  const lim=iso(add(new Date(),-240));let n=0,rep=0,mais=0;
-  for(const{id,...r}of L.filter(r=>r.date>=lim)){const o=S.runs[id];if(o){const novo={};for(const k of['fcm','sub','par'])if(r[k]!=null&&o[k]==null)novo[k]=r[k];if(Object.keys(novo).length){put('runs/'+id,{...o,...novo});mais++}rep++;continue}
-    const m=Object.entries(S.runs).find(([,x])=>x.src!=='garmin'&&x.date===r.date&&Math.abs(x.km-r.km)<.6);if(m){for(const k of['k','esf','rp','dor'])if(m[1][k])r[k]=m[1][k];put('runs/'+m[0],null)}
-    put('runs/'+id,r);n++}
-  render();toast(n?`${n} ${n===1?'corrida importada':'corridas importadas'}${rep?`, ${rep} já estavam aqui`:''}.`:mais?`${mais} ${mais===1?'corrida completada':'corridas completadas'} com FC máxima, subida e pausas.`:rep?'Todas as corridas do arquivo já estavam aqui.':'Nenhuma corrida dos últimos 8 meses neste arquivo.')}
+// Um treino do plano escolhido no botão: "3-tiros"
+let alvo=null;
+const mira=v=>{const[w,k]=String(v||'').split('-');if(!k)return null;const d=week(+w).find(x=>x.t==='run'&&x.k===k)?.date||today();return{w:+w,k,date:d>today()?today():d}};
+const tags=(n,t)=>[...n.getElementsByTagNameNS('*',t)],txt=(n,t)=>tags(n,t)[0]?.textContent??'',val=v=>{const n=parseFloat(v);return isFinite(n)?n:null};
+// pts: [segundos, metros, fc, altitude]; v: voltas [metros, segundos, fc, 1 se tiro]
+function montar({ini,sec,km,fc,fcm,sub,par,v,pts,n}){
+  const P=(pts||[]).filter((p,i,l)=>p[1]!=null&&(!i||p[0]>=l[i-1][0])),h=P.map(p=>p[2]).filter(Boolean),z=P.length;let mov=0;
+  const T=P.map((p,i)=>{if(i){const dt=p[0]-P[i-1][0];if(!(dt>20&&p[1]-P[i-1][1]<20))mov+=dt}return mov});
+  if(z>1){km=km||(P[z-1][1]-P[0][1])/1000;sec=sec||mov;par=par??(P[z-1][0]-P[0][0]-sec);if(h.length){fc=fc||h.reduce((a,b)=>a+b,0)/h.length;fcm=fcm||Math.max(...h)}
+    if(sub==null&&P.some(p=>p[3]!=null)){let b=null;sub=0;for(const p of P)if(p[3]!=null){if(b==null||p[3]<b)b=p[3];else if(p[3]-b>=3){sub+=p[3]-b;b=p[3]}}}}
+  const melhor=D=>{let b=0,i=0;for(let j=1;j<z;j++){while(i+1<j&&P[j][1]-P[i+1][1]>=D)i++;const d=P[j][1]-P[i][1];if(d>=D){const t=(P[j][0]-P[i][0])*D/d;if(!b||t<b)b=t}}return Math.round(b)};
+  if((v||[]).length<2&&z>1){v=[];let i=0;for(let j=1;j<z;j++)if(P[j][1]-P[i][1]>=1000||j===z-1){const d=P[j][1]-P[i][1],q=P.slice(i,j+1).map(p=>p[2]).filter(Boolean);if(d>50)v.push([d,T[j]-T[i],q.length?q.reduce((a,b)=>a+b,0)/q.length:0]);i=j}}
+  if(!(km>0&&km<200&&sec>0))return null;
+  const d=ini?new Date(ini):null,r={date:d?iso(d):'',km:Math.round(km*100)/100,sec:Math.round(sec),fc:fc?Math.round(fc):null,n:String(n||'Corrida').slice(0,80),src:'garmin'},b5=melhor(5000),b10=melhor(10000);
+  if(fcm)r.fcm=Math.round(fcm);if(sub!=null)r.sub=Math.round(sub);if(par>=60)r.par=Math.round(par);if(b5)r.b5=b5;if(b10)r.b10=b10;
+  if(v?.length>1){const m=v.some(x=>x[3])&&v.some(x=>!x[3]);r.v=v.slice(0,80).map(x=>[Math.round(x[0]),Math.round(x[1]*10)/10,Math.round(x[2]||0),...(m&&x[3]?[1]:[])])}
+  return{id:d?'g'+iso(d).replace(/-/g,'')+p2(d.getHours())+p2(d.getMinutes()):'',...r}}
+const OUTRO={outro:1};
+function lerXml(t){
+  const x=new DOMParser().parseFromString(t.replace(/^\ufeff?\s*/,''),'text/xml');if(tags(x,'parsererror').length)return null;
+  const A=tags(x,'Activity')[0];
+  if(A){if(!/run/i.test(A.getAttribute('Sport')||'run')&&!/other/i.test(A.getAttribute('Sport')))return OUTRO;
+    const L=tags(A,'Lap'),q=l=>{const h=tags(l,'AverageHeartRateBpm')[0],m=tags(l,'MaximumHeartRateBpm')[0],k=[...l.children],c=n=>val(k.find(e=>e.localName===n)?.textContent);return{s:c('TotalTimeSeconds')||0,m:c('DistanceMeters')||0,h:h?val(txt(h,'Value')):0,x:m?val(txt(m,'Value')):0,a:!/rest/i.test(txt(l,'Intensity'))}},V=L.map(q).filter(l=>l.s>0),S0=V.reduce((a,l)=>a+l.s,0),hs=V.filter(l=>l.h);
+    const pts=tags(A,'Trackpoint').map(p=>[Date.parse(txt(p,'Time'))/1000,val(txt(p,'DistanceMeters')),val(txt(tags(p,'HeartRateBpm')[0]||p,'Value')),val(txt(p,'AltitudeMeters'))]).filter(p=>p[0]);
+    return montar({ini:Date.parse(txt(A,'Id')||L[0]?.getAttribute('StartTime'))||pts[0]?.[0]*1000,sec:S0,km:V.reduce((a,l)=>a+l.m,0)/1000,fc:hs.length?hs.reduce((a,l)=>a+l.h*l.s,0)/hs.reduce((a,l)=>a+l.s,0):0,fcm:Math.max(0,...V.map(l=>l.x||0)),v:V.map(l=>[l.m,l.s,l.h,l.a?1:0]),pts})}
+  const K=tags(x,'trk')[0];if(!K)return null;const ty=[...K.children].find(e=>e.localName==='type')?.textContent||'';if(ty&&!/run|corr/i.test(ty))return OUTRO;
+  let d=0,a=null;const pts=tags(K,'trkpt').map(p=>{const la=+p.getAttribute('lat')*Math.PI/180,lo=+p.getAttribute('lon')*Math.PI/180;if(a)d+=2*6371008.8*Math.asin(Math.min(1,Math.sqrt(Math.sin((la-a[0])/2)**2+Math.cos(la)*Math.cos(a[0])*Math.sin((lo-a[1])/2)**2)));a=[la,lo];return[Date.parse(txt(p,'time'))/1000,d,val(txt(p,'hr')),val(txt(p,'ele'))]}).filter(p=>p[0]);
+  return pts.length>1?montar({ini:pts[0][0]*1000,pts,n:[...K.children].find(e=>e.localName==='name')?.textContent}):null}
+// arquivo original do relógio (FIT)
+function lerFit(B){
+  const D=new DataView(B.buffer,B.byteOffset,B.byteLength),fim=Math.min(B.length,B[0]+D.getUint32(4,true)),def={},M={18:[],19:[],20:[]};let o=B[0],ts=0;
+  const ler=(p,t,le)=>{const x=t&31;if(x===0||x===2||x===10||x===13){const v=D.getUint8(p);return v===255?null:v}if(x===1)return D.getInt8(p);if(x===4){const v=D.getUint16(p,le);return v===65535?null:v}if(x===3){const v=D.getInt16(p,le);return v===32767?null:v}if(x===6||x===12){const v=D.getUint32(p,le);return v===0xffffffff?null:v}if(x===5){const v=D.getInt32(p,le);return v===0x7fffffff?null:v}return null},TAM=[1,1,1,2,2,4,4,1,4,8,1,2,4,1,8,8,8];
+  while(o<fim){const h=B[o++];
+    if(!(h&128)&&h&64){const le=!B[o+1],g=D.getUint16(o+2,le),n=B[o+4],F=[];o+=5;for(let i=0;i<n;i++,o+=3)F.push([B[o],B[o+1],B[o+2]]);let ex=0;if(h&32){const m=B[o++];for(let i=0;i<m;i++,o+=3)ex+=B[o+1]}def[h&15]={le,g,F,ex};continue}
+    const c=def[h&128?h>>5&3:h&15];if(!c)return null;const m={};for(const[k,z,t]of c.F){if(z===TAM[t&31]&&o+z<=B.length){const v=ler(o,t,c.le);if(v!=null)m[k]=v}o+=z}o+=c.ex;
+    if(h&128){ts+=((h&31)-(ts&31)+32)%32;m[253]=ts}else if(m[253]!=null)ts=m[253];
+    M[c.g]?.push(m)}
+  const s=M[18][0];if(s&&s[5]!=null&&s[5]!==1)return OUTRO;const E=631065600,V=M[19].filter(l=>l[8]>0);
+  return montar({ini:((s?.[2]??M[20][0]?.[253])+E)*1000,sec:s?.[8]/1000||0,km:s?.[9]/1e5||0,fc:s?.[16],fcm:s?.[17],sub:s?.[22],par:s&&s[7]&&s[8]?(s[7]-s[8])/1000:undefined,v:V.map(l=>[(l[9]||0)/100,l[8]/1000,l[15]||0,l[23]===5||l[23]===0||l[23]==null?1:0]),pts:M[20].filter(p=>p[253]).map(p=>[p[253],p[5]!=null?p[5]/100:null,p[3]||null,p[78]!=null?p[78]/5-500:p[2]!=null?p[2]/5-500:null])})}
+async function abrirZip(B){
+  const D=new DataView(B.buffer,B.byteOffset,B.byteLength);let e=B.length-22;while(e>=0&&D.getUint32(e,true)!==0x06054b50)e--;if(e<0)return null;
+  let p=D.getUint32(e+16,true);for(let i=D.getUint16(e+10,true);i--;){const m=D.getUint16(p+10,true),z=D.getUint32(p+20,true),n=D.getUint16(p+28,true),q=D.getUint32(p+42,true),nome=new TextDecoder().decode(B.subarray(p+46,p+46+n));
+    if(/\.(fit|tcx|gpx|csv)$/i.test(nome)){const a=q+30+D.getUint16(q+26,true)+D.getUint16(q+28,true),c=B.slice(a,a+z);return m===0?c:m===8?new Uint8Array(await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()):null}
+    p+=46+n+D.getUint16(p+30,true)+D.getUint16(p+32,true)}return null}
+// CSV de voltas de uma corrida: não traz a data
+function lerVoltas(t){
+  const R=csv(t.replace(/^\ufeff/,'')),H=(R.shift()||[]).map(h=>h.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()),col=re=>H.findIndex(h=>re.test(h)),d=col(/^(distance|distancia)/),s=col(/^(time|tempo)$/),f=col(/^(avg hr|fc media)/),x=col(/^(max hr|fc maxima)/),g=col(/^(total ascent|subida total)/);
+  if(d<0||s<0||col(/^(date|data)$/)>=0)return null;
+  const q=r=>({v:[(gnum(r[d])||0)*1000,secsD(r[s]),f<0?0:gnum(r[f])||0],x:x<0?0:gnum(r[x])||0,g:g<0?null:gnum(r[g])}),fim=r=>/resumo|summary|total/i.test(r[0]+' '+r[1]),V=R.filter(r=>r.length>2&&!fim(r)).map(q).filter(l=>l.v[1]>0),T=R.filter(fim).map(q)[0],so=i=>V.reduce((a,l)=>a+l.v[i],0);
+  if(!V.length&&!T)return null;return montar({sec:T?.v[1]||so(1),km:(T?.v[0]||so(0))/1000,fc:T?.v[2]||(V.every(l=>l.v[2])?V.reduce((a,l)=>a+l.v[2]*l.v[1],0)/so(1):0),fcm:T?.x||Math.max(0,...V.map(l=>l.x)),sub:T?T.g:null,v:V.map(l=>l.v)})}
+const secsD=v=>{const s=String(v||'').trim().replace(',','.').split(':').map(Number);return s.some(x=>!isFinite(x))?0:s.reduce((a,b)=>a*60+b,0)};
+// grava sem duplicar e devolve o código usado
+function guardar(id,r,um){
+  const P=Object.entries(S.runs).filter(([,x])=>x.date===r.date),m=S.runs[id]?[id,S.runs[id]]:P.find(([,x])=>x.src!=='garmin'&&Math.abs(x.km-r.km)<.6)||um&&P.find(([,x])=>x.src==='garmin'&&Math.abs(x.km-r.km)<.1);
+  if(!m){put('runs/'+id,r);return{id,novo:1}}
+  const[i,o]=m;if(o.src==='garmin'){const n={};for(const k of['fc','fcm','sub','par','v','b5','b10','k'])if(r[k]!=null&&(o[k]==null||o[k]===''||k==='v'&&um))n[k]=r[k];if(Object.keys(n).length)put('runs/'+i,{...o,...n});return{id:i,mais:Object.keys(n).length}}
+  for(const k of['k','esf','rp','dor'])if(o[k]&&!r[k])r[k]=o[k];put('runs/'+i,null);put('runs/'+id,r);return{id,novo:1}}
+async function readFiles(fs){
+  const al=alvo;alvo=null;if(!ready){toast('Espere seus dados carregarem e tente de novo.');return}
+  const lim=iso(add(new Date(),-240));let n=0,rep=0,mais=0,erro='',ult='',fora='';
+  for(const f of fs){let L=null,um=true;
+    try{let B=new Uint8Array(await f.arrayBuffer());if(B[0]===80&&B[1]===75)B=await abrirZip(B);
+      if(B&&B[8]===46&&B[9]===70&&B[10]===73&&B[11]===84)L=[lerFit(B)];
+      else if(B){const t=new TextDecoder().decode(B);if(/^\ufeff?\s*</.test(t))L=[lerXml(t)];else{L=parseGarmin(t);um=false;if(!L){const v=lerVoltas(t);if(v){if(!al){erro='Este CSV de voltas não tem data. Use o botão Importar corrida, logo abaixo do treino.';continue}um=true;v.date=al.date;v.id='v'+al.date.replace(/-/g,'')+'-'+Math.round(v.km*100);L=[v]}}}}
+    }catch{L=null}
+    if(L?.[0]===OUTRO){erro='Este arquivo é de outra atividade, não de uma corrida.';continue}
+    if(!L||um&&!L[0]){erro='Não reconheci este arquivo. No site do Garmin Connect, use Exportar original, TCX, GPX ou CSV.';continue}
+    L=L.filter(r=>r.date>=lim&&r.date<=today());const perto=al&&!um?L.filter(r=>inWk(r.date,al.w)).sort((a,b)=>Math.abs(diff(day(a.date),day(al.date)))-Math.abs(diff(day(b.date),day(al.date))))[0]:null;
+    for(const{id,...r}of L){const meu=al&&(um||perto?.id===id);if(meu){if(inWk(r.date,al.w))r.k=al.k;else fora=r.date}
+      const g=guardar(id,r,um);if(g.novo)n++;else if(g.mais)mais++;else rep++;if(meu||um)ult=g.id;if(meu&&r.k&&S.runs[g.id].k!==r.k)put('runs/'+g.id,{...S.runs[g.id],k:r.k})}}
+  render();if(ult&&(al||fs.length===1))openD('analise',ult);
+  toast(fora?`Esta corrida é de ${dm(fora)}, fora da semana escolhida. Registrei no dia certo.`:n?`${n} ${n===1?'corrida importada':'corridas importadas'}${rep+mais?`, ${rep+mais} já estavam aqui`:''}.${erro?' Um arquivo não foi lido.':''}`:erro||(mais?`${mais} ${mais===1?'corrida completada':'corridas completadas'} com mais dados do Garmin.`:rep?(rep===1?'Esta corrida já estava aqui.':'Todas as corridas do arquivo já estavam aqui.'):'Nenhuma corrida dos últimos 8 meses neste arquivo.'))}
+$('file').addEventListener('change',v=>{const f=[...v.target.files];v.target.value='';if(f.length)readFiles(f)});
 // ---------- print do Garmin ----------
 let lido=null,lendo=null;
 const fix=v=>Math.round(v*100)/100;
@@ -505,7 +614,7 @@ dlg.addEventListener('close',()=>{lendo?.abort()});
 // ---------- ações ----------
 const A={
  tab:v=>{if(view.tab==='sessao'){saveAct(true);if(act?.done)act=null}go(v,{wk:0})},abrir:v=>go('musculacao',{w:v}),ver:v=>{view.w=v;render()},semana:v=>go('corrida',{wk:+v}),wk:(v,b)=>{view.wk=+v;render();if(b.classList.contains('item'))scrollTo(0,0)},sub:v=>{view.sub=v;render()},vw:v=>{view.vw=v;render()},todos:()=>{view.all=1;render()},
- ajustes:()=>openD('ajustes'),restaurar:()=>openD('restaurar'),copiar:async()=>{if(!ready)return toast('Espere seus dados carregarem.');try{await navigator.clipboard.writeText(pacote());toast('Dados copiados. Cole onde quiser guardar.')}catch{openD('copia')}},prova:v=>openD('prova',v),tiraprova:(v,b)=>{if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar exclusão';return}put('config/app',{...S.config.app,provas:provas().filter(p=>p.date!==v)});closeD();toast('Excluída.')},corpo:v=>openD('corpo',v),corrida:v=>openD('corrida',v),analise:v=>openD('analise',v),sessao:v=>openD('sessao',v),editar:v=>{ed=null;openD('editar',v)},fechard:closeD,csv:()=>$('file').click(),print:()=>$('print').click(),pararler:()=>closeD(),
+ ajustes:()=>openD('ajustes'),restaurar:()=>openD('restaurar'),copiar:async()=>{if(!ready)return toast('Espere seus dados carregarem.');try{await navigator.clipboard.writeText(pacote());toast('Dados copiados. Cole onde quiser guardar.')}catch{openD('copia')}},prova:v=>openD('prova',v),tiraprova:(v,b)=>{if(!b.dataset.c){b.dataset.c=1;b.textContent='Confirmar exclusão';return}put('config/app',{...S.config.app,provas:provas().filter(p=>p.date!==v)});closeD();toast('Excluída.')},corpo:v=>openD('corpo',v),corrida:v=>openD('corrida',v),analise:v=>openD('analise',v),sessao:v=>openD('sessao',v),editar:v=>{ed=null;openD('editar',v)},fechard:closeD,importar:v=>{alvo=mira(v);$('file').click()},print:v=>{alvo=mira(v);$('print').click()},anotar:v=>{const m=mira(v);openD('corrida','',{rd:m.date,rtipo:m.k})},pararler:()=>closeD(),
  comecar:v=>{if(!ready&&!late){toast('Carregando seus registros. Tente em alguns segundos.');return}start(v)},
  retomar:()=>{const o=openS();if(o&&act?.id!==o.id)act=clone(o);go('sessao')},
  corrigir:v=>{act=clone({id:v,...S.sessions[v]});view.tab='sessao';closeD();go('sessao')},
@@ -525,12 +634,12 @@ const A={
  emais:()=>{readEd();ed.l.push(e('x'+Date.now(),'',3,8,12,60));reEd();$('en'+(ed.l.length-1)).focus()},epadrao:()=>{ed.l=clone(DEFT[ed.k]);reEd()}};
 document.addEventListener('click',v=>{const b=v.target.closest('[data-a]');if(b)A[b.dataset.a]?.(b.dataset.v,b)});
 app.addEventListener('input',v=>{const t=v.target,m=t.id.match(/^(kg|rp)-(\d+)-(\d+)$/);if(!act)return;if(m){const q=act.ex[m[2]].sets[m[3]],n=num(t.value);q[m[1]==='kg'?'kg':'reps']=n==null?null:m[1]==='kg'?n:Math.round(n)}else if(t.id==='snote')act.note=t.value;else if(t.id==='sdate'&&t.value)act.date=t.value;else return;saveAct()});
-app.addEventListener('change',v=>{if(v.target.id.startsWith('sw-')&&act){const i=+v.target.id.slice(3),x=act.ex[i];if(x.sets.some(z=>z.ok)){v.target.value=x.id;toast('Desmarque as séries feitas para trocar a variação.');return}const q=POOL[x.c].find(z=>z.id===v.target.value);act.ex[i]=nova({...q,c:x.c},x.sets.length);saveAct(true);render();return}if(v.target.id==='exsel'){view.ex=v.target.value;render()}if(v.target.id==='file'&&v.target.files[0])readFile(v.target.files[0])});
+app.addEventListener('change',v=>{if(v.target.id.startsWith('sw-')&&act){const i=+v.target.id.slice(3),x=act.ex[i];if(x.sets.some(z=>z.ok)){v.target.value=x.id;toast('Desmarque as séries feitas para trocar a variação.');return}const q=POOL[x.c].find(z=>z.id===v.target.value);act.ex[i]=nova({...q,c:x.c},x.sets.length);saveAct(true);render();return}if(v.target.id==='exsel'){view.ex=v.target.value;render()}});
 dlg.addEventListener('change',v=>{if(v.target.id==='bd'&&S.body[v.target.value])openD('corpo',v.target.value)});
 dlg.addEventListener('submit',v=>{v.preventDefault();const s=v.target.dataset.s;
   if(!ready&&s!=='corrida'){toast('Espere seus dados carregarem e tente de novo.');return}
   if(s==='ajustes'){const t5=secs($('c5').value),g=$('cg').value.trim(),goal=g?secs(g+(g.split(':').length<3?':00':'')):0;if($('c5').value.trim()&&(t5<720||t5>3600))return toast('Escreva os 5 km como min:s, por exemplo 25:00.');if(g&&(goal<7200||goal>28800))return toast('Escreva a meta como h:min, por exemplo 4:00.');
-   const fx=$('cx').value.trim(),fcmax=fx?faixa(fx,120,230):0;if(fcmax==null)return toast('Confira a FC máxima, por exemplo 188.');const days={};for(const k in DEFC.days)days[k]=$('cd'+k)?+$('cd'+k).value:conf().days[k];put('config/app',{...S.config.app,race:$('cr').value,t5,goal,fcmax,days})}
+   const fx=$('cx').value.trim(),fcmax=fx?faixa(fx,120,230):0;if(fcmax==null)return toast('Confira a FC máxima, por exemplo 188.');const days={};for(const k in DEFC.days)days[k]=$('cd'+k)?+$('cd'+k).value:conf().days[k];put('config/app',{...S.config.app,race:$('cr').value,t5,goal,fcmax,days,...(t5!==conf().t5?{t5em:today()}:{})})}
   if(s==='restaurar'){let j;try{j=JSON.parse($('bkin').value.trim())}catch{}const D0=j?.app==='treino-poa'&&j.dados;if(!D0)return toast('Este texto não é um backup do app. Copie de novo, inteiro.');
    const ok={config:/^(app|treinos)$/,sessions:/^s\d+$/,runs:/^[a-z][\d-]+$/,body:/^\d{4}-\d\d-\d\d$/},V0={config:x=>1,sessions:x=>Array.isArray(x.ex)&&WN[x.w]&&HOJE(x.date),runs:x=>HOJE(x.date)&&x.km>0&&x.sec>0,body:x=>1};let n=0;
    for(const c in ok)for(const[i,x]of Object.entries(D0[c]||{}))if(ok[c].test(i)&&x&&typeof x==='object'&&V0[c](x)){put(c+'/'+i,x);n++}
@@ -544,7 +653,7 @@ dlg.addEventListener('submit',v=>{v.preventDefault();const s=v.target.dataset.s;
    for(let i=0;i<lido.runs.length;i++)if($('lr'+i).checked){const x={date:HOJE($('ld'+i).value),km:faixa($('lk'+i).value,.1,200),sec:secs($('lt'+i).value),fc:faixa($('lf'+i).value,40,230),n:lido.runs[i].n,src:'print'};if(!x.date||!x.km||!x.sec){$(x.date?x.km?'lt'+i:'lk'+i:'ld'+i).focus();return toast('Preencha dia, distância e tempo, ou desmarque a corrida.')}R.push(x)}
    for(let i=0;i<lido.body.length;i++)if($('mr'+i).checked){const d=HOJE($('md'+i).value),x={fc:faixa($('mf'+i).value,30,120),sono:faixa($('ms'+i).value,1,16),vfc:faixa($('mv'+i).value,5,250)};if(!d){$('md'+i).focus();return toast('Informe o dia do registro de recuperação.')}for(const k in x)if(x[k]==null)delete x[k];if(Object.keys(x).length)B.push([d,x])}
    if(!R.length&&!B.length)return toast('Nada marcado para salvar.');
-   R.forEach((x,i)=>put('runs/p'+Date.now()+'-'+i,x));B.forEach(([d,x])=>put('body/'+d,{...S.body[d],...x}));lido=null}
+   const al=alvo;alvo=null;if(al&&R.length===1&&inWk(R[0].date,al.w))R[0].k=al.k;const pid='p'+Date.now();R.forEach((x,i)=>put('runs/'+pid+'-'+i,x));B.forEach(([d,x])=>put('body/'+d,{...S.body[d],...x}));lido=null;if(R.length===1){render();openD('analise',pid+'-0');return toast('Salvo.')}}
   if(s==='editar'){readEd();put('config/treinos',{...clone(plan()),[ed.k]:ed.l,v:4});ed=null}
   closeD();toast('Salvo.')});
 // ---------- início ----------
